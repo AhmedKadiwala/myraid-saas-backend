@@ -24,6 +24,7 @@ from .models import (
     TenantSubscription,
     User,
 )
+from .public_views import PUBLIC_PRICING_TIERS, ensure_public_subscription_plans, serialize_public_plan
 from .services import audit
 
 
@@ -236,6 +237,19 @@ class PlatformOverviewView(APIView):
             )
         )
 
+        ensure_public_subscription_plans()
+        tier_order = {tier["code"]: idx for idx, tier in enumerate(PUBLIC_PRICING_TIERS)}
+        plan_rows = list(SubscriptionPlan.objects.filter(code__in=list(tier_order.keys())))
+        plan_rows.sort(key=lambda p: tier_order.get(p.code, 999))
+        plans_data = [
+            {
+                "id": p.id,
+                "is_active": p.is_active,
+                **serialize_public_plan(p),
+            }
+            for p in plan_rows
+        ]
+
         return Response({
             "metrics": {
                 "total_organizations": total_tenants,
@@ -253,6 +267,7 @@ class PlatformOverviewView(APIView):
                 "status_distribution": status_distribution,
                 "plan_distribution": plan_distribution,
             },
+            "plans": plans_data,
             "recent_registrations": recent_registrations,
             "tenants": tenants_data,
             "staff": staff_data,
@@ -396,12 +411,16 @@ class PlatformSubscriptionActionView(APIView):
 
             tenant.plan = plan
             tenant.status = Tenant.Status.ACTIVE
+            if "agreed_monthly_price" in request.data:
+                raw_agreed = request.data.get("agreed_monthly_price")
+                tenant.agreed_monthly_price = Decimal(str(raw_agreed)) if raw_agreed not in (None, "") else None
             if not tenant.billing_start_date:
                 tenant.billing_start_date = now.date()
-            tenant.save(update_fields=["plan", "status", "billing_start_date", "updated_at"])
+            tenant.save(update_fields=["plan", "status", "agreed_monthly_price", "billing_start_date", "updated_at"])
 
             # Record verified manual payment invoice if requested
-            amount = Decimal(str(request.data.get("amount_inr") or plan.price_monthly or "2999"))
+            default_amt = tenant.agreed_monthly_price if tenant.agreed_monthly_price is not None else (plan.price_monthly or "2999")
+            amount = Decimal(str(request.data.get("amount_inr") or default_amt))
             if amount > 0:
                 Invoice.objects.create(
                     tenant=tenant,
@@ -415,6 +434,21 @@ class PlatformSubscriptionActionView(APIView):
                     paid_at=now,
                 )
             msg = f"Subscription for '{tenant.name}' activated on {plan.name}."
+
+        elif action == "update_pricing":
+            if role != "owner":
+                return Response(
+                    {"message": "Only the Platform Owner can set custom tenant pricing."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            raw_agreed = request.data.get("agreed_monthly_price")
+            tenant.plan = plan
+            tenant.agreed_monthly_price = Decimal(str(raw_agreed)) if raw_agreed not in (None, "") else None
+            tenant.save(update_fields=["plan", "agreed_monthly_price", "updated_at"])
+            if sub:
+                sub.plan = plan
+                sub.save(update_fields=["plan", "updated_at"])
+            msg = f"Pricing updated for '{tenant.name}'."
 
         elif action == "extend_trial":
             days = max(1, min(30, int(request.data.get("days", 14))))
@@ -470,4 +504,103 @@ class PlatformSubscriptionActionView(APIView):
             "tenant_id": tenant.id,
             "status": tenant.status,
             "trial_ends_at": tenant.trial_ends_at,
+        })
+
+
+class PlatformPlanUpdateView(APIView):
+    """POST /api/v1/platform/plans/update — Allow Platform Owner to adjust public plan pricing, discount %, and limits."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not enforce_platform_owner(request):
+            return Response(
+                {"message": "Only the Platform Owner can adjust subscription plan pricing."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        ensure_public_subscription_plans()
+        code = str(request.data.get("code", "")).strip().lower()
+        plan = SubscriptionPlan.objects.filter(code=code).first()
+        if not plan:
+            return Response({"message": "Subscription plan not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        before = {
+            "price_monthly": str(plan.price_monthly),
+            "price_yearly": str(plan.price_yearly),
+            "user_limit": plan.user_limit,
+            "branch_limit": plan.branch_limit,
+            "storage_limit_mb": plan.storage_limit_mb,
+            "feature_flags": dict(plan.feature_flags or {}),
+        }
+
+        try:
+            if "price_monthly_inr" in request.data:
+                val = Decimal(str(request.data["price_monthly_inr"]))
+                if val < 0:
+                    raise ValueError("Monthly price must be non-negative.")
+                plan.price_monthly = val
+            if "price_yearly_inr" in request.data:
+                val = Decimal(str(request.data["price_yearly_inr"]))
+                if val < 0:
+                    raise ValueError("Yearly price must be non-negative.")
+                plan.price_yearly = val
+            if "user_limit" in request.data:
+                plan.user_limit = max(1, int(request.data["user_limit"]))
+            if "branch_limit" in request.data:
+                plan.branch_limit = max(1, int(request.data["branch_limit"]))
+            if "storage_limit_gb" in request.data:
+                plan.storage_limit_mb = max(1, int(request.data["storage_limit_gb"])) * 1024
+            if "is_active" in request.data:
+                plan.is_active = bool(request.data["is_active"])
+
+            flags = dict(plan.feature_flags or {})
+            if "launch_discount_pct" in request.data:
+                pct = int(request.data["launch_discount_pct"])
+                if pct < 0 or pct > 80:
+                    raise ValueError("Launch discount must be between 0% and 80%.")
+                flags["launch_discount_pct"] = pct
+            if "semi_annual_discount_pct" in request.data:
+                pct = int(request.data["semi_annual_discount_pct"])
+                if pct < 0 or pct > 80:
+                    raise ValueError("Semi-annual discount must be between 0% and 80%.")
+                flags["semi_annual_discount_pct"] = pct
+            if "annual_discount_pct" in request.data:
+                pct = int(request.data["annual_discount_pct"])
+                if pct < 0 or pct > 80:
+                    raise ValueError("Annual discount must be between 0% and 80%.")
+                flags["annual_discount_pct"] = pct
+                if "price_yearly_inr" not in request.data:
+                    annual_monthly = round(float(plan.price_monthly) * (100 - pct) / 100)
+                    plan.price_yearly = Decimal(str(annual_monthly * 12))
+            if "warehouse_limit" in request.data:
+                flags["warehouse_limit"] = max(1, int(request.data["warehouse_limit"]))
+            if "tagline" in request.data:
+                flags["tagline"] = str(request.data["tagline"]).strip()
+            if "support_level" in request.data:
+                flags["support_level"] = str(request.data["support_level"]).strip()
+            plan.feature_flags = flags
+        except (ValueError, TypeError) as exc:
+            return Response({"message": str(exc) or "Invalid plan parameters."}, status=status.HTTP_400_BAD_REQUEST)
+
+        plan.save()
+
+        audit(
+            actor=request.user,
+            action="platform.plan.updated",
+            resource=plan,
+            request=request,
+            before=before,
+            after={
+                "code": plan.code,
+                "price_monthly": str(plan.price_monthly),
+                "price_yearly": str(plan.price_yearly),
+                "launch_discount_pct": flags.get("launch_discount_pct", 0),
+                "user_limit": plan.user_limit,
+            },
+        )
+
+        return Response({
+            "message": f"{plan.name} pricing updated successfully.",
+            "plan": {"id": plan.id, "is_active": plan.is_active, **serialize_public_plan(plan)},
         })

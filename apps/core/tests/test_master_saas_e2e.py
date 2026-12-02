@@ -284,6 +284,54 @@ class PlatformAndDeveloperControlTests(TestCase):
         self.tenant.refresh_from_db()
         self.assertEqual(self.tenant.status, "active")
 
+    def test_platform_plan_pricing_update_and_public_config(self):
+        # Sales rep cannot modify public plan prices
+        self.api.force_authenticate(user=self.sales_rep)
+        denied = self.api.post("/api/v1/platform/plans/update", {"code": "starter", "price_monthly_inr": 2500}, format="json")
+        self.assertEqual(denied.status_code, 403)
+
+        # Owner updates starter plan monthly price and launch discount %
+        self.api.force_authenticate(user=self.owner)
+        upd = self.api.post(
+            "/api/v1/platform/plans/update",
+            {
+                "code": "starter",
+                "price_monthly_inr": 3500,
+                "launch_discount_pct": 10,
+                "semi_annual_discount_pct": 20,
+                "annual_discount_pct": 30,
+                "user_limit": 8,
+            },
+            format="json",
+        )
+        self.assertEqual(upd.status_code, 200, upd.data)
+        self.assertEqual(upd.data["plan"]["price_monthly_inr"], 3500)
+        self.assertEqual(upd.data["plan"]["discounted_monthly_inr"], 3150)
+        self.assertEqual(upd.data["plan"]["semi_annual_monthly_inr"], 2800)
+        self.assertEqual(upd.data["plan"]["annual_monthly_inr"], 2450)
+        self.assertEqual(upd.data["plan"]["user_limit"], 8)
+
+        # Public config reflects updated plan immediately without authentication
+        self.api.force_authenticate(user=None)
+        pub = self.api.get("/api/v1/public/config")
+        self.assertEqual(pub.status_code, 200)
+        starter = next(p for p in pub.data["pricing_tiers"] if p["code"] == "starter")
+        self.assertEqual(starter["price_monthly_inr"], 3500)
+        self.assertEqual(starter["launch_discount_pct"], 10)
+        self.assertEqual(starter["discounted_monthly_inr"], 3150)
+        self.assertEqual(starter["user_limit"], 8)
+
+        # Owner can also set a custom agreed price on a tenant
+        self.api.force_authenticate(user=self.owner)
+        cust = self.api.post(
+            "/api/v1/platform/subscriptions/action",
+            {"tenant_id": self.tenant.id, "action": "update_pricing", "plan_code": "starter", "agreed_monthly_price": 2699},
+            format="json",
+        )
+        self.assertEqual(cust.status_code, 200, cust.data)
+        self.tenant.refresh_from_db()
+        self.assertEqual(int(self.tenant.agreed_monthly_price), 2699)
+
     @override_settings(IS_PRODUCTION=False, DEV_TOOLS_ENABLED=True, DEV_VERIFICATION_BYPASS_ALLOWED=True, DEV_ADMIN_EMAIL="kadiwalaahmed7864@gmail.com")
     def test_developer_bypass_security_gates_and_feature_flags(self):
         self.api.force_authenticate(user=self.owner)
