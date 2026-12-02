@@ -1,0 +1,13 @@
+{% extends "emails/base_email.html" %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:20px;color:#0f172a;">Your 14-day free trial ends soon</h1>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">
+  Hello {{ owner_name }}, your {{ brand.brand_name }} trial for <strong>{{ company_name }}</strong> expires on <strong>{{ trial_ends_at }}</strong>.
+</p>
+<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#475569;">
+  Choose a plan from Billing &amp; Subscription Settings to retain uninterrupted access for your team. All your data remains safely preserved.
+</p>
+<div style="text-align:center;margin:24px 0;">
+  <a href="{{ billing_url }}" style="display:inline-block;background-color:{{ brand.accent_color|default:'#2563EB' }};color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;padding:12px 26px;border-radius:8px;">Review Plans &amp; Upgrade</a>
+</div>
+{% endblock %}

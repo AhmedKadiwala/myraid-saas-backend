@@ -1,6 +1,6 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from . import views as v, workspace as w, documents as d, onboarding, otp
+from . import views as v, workspace as w, documents as d, onboarding, otp, manufacturing_views as mv
 
 router = DefaultRouter()
 for prefix, view in [
@@ -18,6 +18,12 @@ for prefix, view in [
     ("reservations",v.ReservationViewSet),("positions",v.PositionViewSet),("stock-counts",v.StockCountViewSet),
     ("communications",v.CommunicationViewSet),
     ("api-credentials",v.ApiCredentialViewSet),("webhooks",v.WebhookViewSet),
+    ("work-centers",mv.WorkCenterViewSet),("machines",mv.MachineViewSet),
+    ("boms",mv.BillOfMaterialsViewSet),("routings",mv.ProductionRoutingViewSet),
+    ("quality-inspections",mv.QualityInspectionViewSet),("gate-passes",mv.GatePassViewSet),
+    ("leads",mv.CrmLeadViewSet),("opportunities",mv.CrmOpportunityViewSet),
+    ("crm-activities",mv.CrmActivityViewSet),("sales-targets",mv.SalesTargetViewSet),
+    ("saved-filters",mv.SavedFilterViewSet),
 ]: router.register(prefix,view,basename="erp-"+prefix)
 
 urlpatterns = [
@@ -28,6 +34,8 @@ urlpatterns = [
     path("calculate/",w.CalculationView.as_view()),path("settings/",w.SettingsView.as_view()),
     path("entitlements/",w.EntitlementView.as_view()),path("search/",w.SearchView.as_view()),
     path("ageing/",w.AgeingView.as_view()),
+    path("gst-summary/",mv.GstSummaryView.as_view()),
+    path("job-costing/",mv.JobCostingReportView.as_view()),
     path("export/",d.ExportView.as_view()),path("print/<str:resource>/<uuid:pk>/",d.PrintView.as_view()),
     path("attachments/",d.AttachmentView.as_view()),path("attachments/<uuid:pk>/download/",d.AttachmentDownloadView.as_view()),
     path("import-template/",d.ImportTemplateView.as_view()),path("imports/",d.ImportView.as_view()),path("imports/<uuid:pk>/commit/",d.ImportCommitView.as_view()),

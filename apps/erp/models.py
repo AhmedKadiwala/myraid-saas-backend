@@ -708,3 +708,164 @@ class LoginOTP(models.Model):
 
     class Meta:
         indexes=[models.Index(fields=["user","consumed_at","expires_at"])]
+
+class WorkCenter(Record):
+    code = models.CharField(max_length=50)
+    name = models.CharField(max_length=150)
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, null=True, blank=True)
+    hourly_cost_rate = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    capacity_hours_per_day = models.DecimalField(max_digits=6, decimal_places=2, default=8)
+    is_active = models.BooleanField(default=True)
+    class Meta(Record.Meta):
+        constraints = [models.UniqueConstraint(fields=["tenant", "code"], name="erp_work_center_code")]
+
+
+class Machine(Record):
+    code = models.CharField(max_length=50)
+    name = models.CharField(max_length=150)
+    work_center = models.ForeignKey(WorkCenter, on_delete=models.PROTECT, related_name="machines")
+    status = models.CharField(max_length=24, choices=[(x, x.title()) for x in ["operational", "maintenance", "idle", "down"]], default="operational")
+    last_maintenance_date = models.DateField(null=True, blank=True)
+    next_maintenance_date = models.DateField(null=True, blank=True)
+    class Meta(Record.Meta):
+        constraints = [models.UniqueConstraint(fields=["tenant", "code"], name="erp_machine_code")]
+
+
+class BillOfMaterials(Record):
+    code = models.CharField(max_length=50)
+    finished_item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name="boms")
+    version_label = models.CharField(max_length=30, default="v1.0")
+    is_active = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    class Meta(Record.Meta):
+        constraints = [models.UniqueConstraint(fields=["tenant", "code"], name="erp_bom_code")]
+
+
+class BomLine(Record):
+    bom = models.ForeignKey(BillOfMaterials, on_delete=models.CASCADE, related_name="lines")
+    component_item = models.ForeignKey(Item, on_delete=models.PROTECT)
+    quantity_per_unit = models.DecimalField(max_digits=20, decimal_places=6)
+    scrap_percent = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    notes = models.CharField(max_length=250, blank=True)
+
+
+class ProductionRouting(Record):
+    finished_item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name="routings")
+    bom = models.ForeignKey(BillOfMaterials, on_delete=models.SET_NULL, null=True, blank=True)
+    name = models.CharField(max_length=150)
+    is_active = models.BooleanField(default=True)
+
+
+class RoutingStep(Record):
+    routing = models.ForeignKey(ProductionRouting, on_delete=models.CASCADE, related_name="steps")
+    sequence = models.PositiveSmallIntegerField(default=1)
+    stage_name = models.CharField(max_length=120)
+    work_center = models.ForeignKey(WorkCenter, on_delete=models.PROTECT, null=True, blank=True)
+    estimated_minutes = models.PositiveIntegerField(default=60)
+    class Meta(Record.Meta):
+        ordering = ["sequence", "id"]
+
+
+class QualityInspection(Record):
+    number = models.CharField(max_length=50)
+    inspection_type = models.CharField(max_length=24, choices=[(x, x.replace("_", " ").title()) for x in ["inward", "in_process", "final", "hydrostatic"]], default="final")
+    status = models.CharField(max_length=20, choices=[(x, x.title()) for x in ["pending", "passed", "failed", "rework"]], default="pending")
+    document = models.ForeignKey(Document, on_delete=models.PROTECT, null=True, blank=True)
+    job = models.ForeignKey(Job, on_delete=models.PROTECT, null=True, blank=True, related_name="inspections")
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, null=True, blank=True)
+    inspector = models.ForeignKey("core.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    certificate_no = models.CharField(max_length=80, blank=True)
+    test_pressure_bar = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    hold_duration_hours = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    parameters = models.JSONField(default=dict, blank=True)
+    ncr_raised = models.BooleanField(default=False)
+    ncr_description = models.TextField(blank=True)
+    corrective_action = models.TextField(blank=True)
+    inspected_at = models.DateTimeField(null=True, blank=True)
+    class Meta(Record.Meta):
+        constraints = [models.UniqueConstraint(fields=["tenant", "number"], name="erp_qc_number")]
+
+
+class GatePass(Record):
+    number = models.CharField(max_length=50)
+    dispatch = models.ForeignKey(Document, on_delete=models.PROTECT, null=True, blank=True, related_name="gate_passes")
+    eway_bill_no = models.CharField(max_length=60, blank=True)
+    transporter = models.CharField(max_length=150, blank=True)
+    vehicle_no = models.CharField(max_length=50, blank=True)
+    driver_name = models.CharField(max_length=100, blank=True)
+    security_officer = models.CharField(max_length=100, blank=True)
+    status = models.CharField(max_length=20, choices=[(x, x.title()) for x in ["issued", "exited", "cancelled"]], default="issued")
+    issued_at = models.DateTimeField(default=timezone.now)
+    exited_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    class Meta(Record.Meta):
+        constraints = [models.UniqueConstraint(fields=["tenant", "number"], name="erp_gate_pass_number")]
+
+
+class CrmLead(Record):
+    company_name = models.CharField(max_length=200)
+    contact_name = models.CharField(max_length=150)
+    email = models.EmailField(max_length=254, blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    gstin = models.CharField(max_length=20, blank=True)
+    address = models.TextField(blank=True)
+    source = models.CharField(max_length=80, blank=True, default="direct")
+    product_interest = models.ForeignKey(Item, on_delete=models.SET_NULL, null=True, blank=True)
+    stage = models.CharField(max_length=24, choices=[(x, x.title()) for x in ["new", "contacted", "qualified", "proposal", "lost", "converted"]], default="new")
+    score = models.PositiveSmallIntegerField(default=0)
+    tags = models.JSONField(default=list, blank=True)
+    assigned_to = models.ManyToManyField("core.User", blank=True, related_name="erp_assigned_leads")
+    estimated_value = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    next_follow_up_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    converted_customer = models.ForeignKey("core.Company", on_delete=models.SET_NULL, null=True, blank=True)
+    converted_at = models.DateTimeField(null=True, blank=True)
+
+
+class CrmOpportunity(Record):
+    number = models.CharField(max_length=50)
+    title = models.CharField(max_length=200)
+    customer = models.ForeignKey("core.Company", on_delete=models.PROTECT)
+    lead = models.ForeignKey(CrmLead, on_delete=models.SET_NULL, null=True, blank=True, related_name="opportunities")
+    stage = models.CharField(max_length=30, choices=[(x, x.replace("_", " ").title()) for x in ["new", "qualified", "drawing", "quotation", "high_order_value", "negotiation", "won", "lost"]], default="qualified")
+    expected_value = models.DecimalField(max_digits=20, decimal_places=2, default=0)
+    probability = models.PositiveSmallIntegerField(default=50)
+    expected_close_date = models.DateField(null=True, blank=True)
+    owner = models.ForeignKey("core.User", on_delete=models.PROTECT, null=True, blank=True, related_name="erp_owned_opportunities")
+    assigned_to = models.ManyToManyField("core.User", blank=True, related_name="erp_assigned_opportunities")
+    tags = models.JSONField(default=list, blank=True)
+    quotation = models.ForeignKey(Document, on_delete=models.SET_NULL, null=True, blank=True, related_name="linked_opportunities_quote")
+    sales_order = models.ForeignKey(Document, on_delete=models.SET_NULL, null=True, blank=True, related_name="linked_opportunities_order")
+    notes = models.TextField(blank=True)
+    class Meta(Record.Meta):
+        constraints = [models.UniqueConstraint(fields=["tenant", "number"], name="erp_opportunity_number")]
+
+
+class CrmActivity(Record):
+    activity_type = models.CharField(max_length=20, choices=[(x, x.replace("_", " ").title()) for x in ["call", "meeting", "task", "email", "follow_up", "note"]], default="note")
+    subject = models.CharField(max_length=200)
+    notes = models.TextField(blank=True)
+    lead = models.ForeignKey(CrmLead, on_delete=models.CASCADE, null=True, blank=True, related_name="activities")
+    opportunity = models.ForeignKey(CrmOpportunity, on_delete=models.CASCADE, null=True, blank=True, related_name="activities")
+    customer = models.ForeignKey("core.Company", on_delete=models.CASCADE, null=True, blank=True, related_name="erp_activities")
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, null=True, blank=True, related_name="activities")
+    due_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    is_completed = models.BooleanField(default=False)
+    owner = models.ForeignKey("core.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
+
+class SalesTarget(Record):
+    user = models.ForeignKey("core.User", on_delete=models.PROTECT, null=True, blank=True)
+    period_start = models.DateField()
+    period_end = models.DateField()
+    target_amount = models.DecimalField(max_digits=20, decimal_places=2)
+    notes = models.CharField(max_length=250, blank=True)
+
+
+class SavedFilter(Record):
+    user = models.ForeignKey("core.User", on_delete=models.CASCADE)
+    resource = models.CharField(max_length=80)
+    name = models.CharField(max_length=120)
+    filter_params = models.JSONField(default=dict, blank=True)
+    is_shared = models.BooleanField(default=False)

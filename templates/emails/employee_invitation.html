@@ -1,0 +1,17 @@
+{% extends "emails/base_email.html" %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:20px;color:#0f172a;">You are invited to join {{ company_name }}</h1>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">
+  <strong>{{ inviter_name }}</strong> has invited you to join <strong>{{ company_name }}</strong> on {{ brand.brand_name }} with the role <strong>{{ role_name }}</strong>.
+</p>
+<div style="text-align:center;margin:24px 0;">
+  <a href="{{ accept_url }}" style="display:inline-block;background-color:{{ brand.accent_color|default:'#2563EB' }};color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:12px 28px;border-radius:8px;">Accept Invitation &amp; Set Password</a>
+</div>
+<p style="margin:0 0 8px;font-size:13px;color:#64748b;">
+  Or copy this link into your browser:<br>
+  <a href="{{ accept_url }}" style="color:#2563eb;word-break:break-all;">{{ accept_url }}</a>
+</p>
+<p style="margin:12px 0 0;font-size:13px;color:#64748b;">
+  This invitation link is single-use, bound to <strong>{{ recipient_email }}</strong>, and expires on {{ expires_at }}.
+</p>
+{% endblock %}

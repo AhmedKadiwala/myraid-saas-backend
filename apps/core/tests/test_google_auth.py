@@ -606,5 +606,5 @@ class GoogleAuthTests(TestCase):
             {"email": "regular@myraid.com", "password": "RegularPassword123!"},
             format="json",
         )
-        self.assertEqual(res_regular.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertIn("google", res_regular.data["message"].lower())
+        self.assertEqual(res_regular.status_code, status.HTTP_200_OK)
+        self.assertIn("access", res_regular.data)

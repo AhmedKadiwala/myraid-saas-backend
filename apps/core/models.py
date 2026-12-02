@@ -96,6 +96,8 @@ class User(AbstractUser):
     def is_platform_staff(self):
         return bool(self.is_platform_owner_role or self.is_platform_sales_role or self.is_platform_dev_role or self.is_staff)
     phone_verified_at = models.DateTimeField(null=True, blank=True)
+    email_verified_at = models.DateTimeField(null=True, blank=True)
+    is_test_data = models.BooleanField(default=False, db_index=True)
 
     # Google Sign-In identity anchor.
     # Immutable unique identifier from Google OAuth2 token (sub claim).
@@ -190,6 +192,7 @@ class Tenant(TimeStampedModel):
     razorpay_customer_id = models.CharField(max_length=100, blank=True)
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     complimentary_access = models.BooleanField(default=False)
+    is_test_data = models.BooleanField(default=False, db_index=True)
     billing_start_date = models.DateField(null=True, blank=True)
     payment_due_day = models.PositiveSmallIntegerField(default=7, validators=[MinValueValidator(1)])
     agreed_monthly_price = models.DecimalField(
@@ -803,3 +806,120 @@ class Drawing(TenantScopedModel):
         User, related_name="drawings", on_delete=models.PROTECT
     )
     show_in_order = models.BooleanField(default=False)
+
+class EmailVerificationChallenge(TimeStampedModel):
+    challenge_token = models.CharField(max_length=96, unique=True, db_index=True)
+    email = models.EmailField(max_length=254, db_index=True)
+    company_name = models.CharField(max_length=200)
+    full_name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=20, blank=True, default="")
+    code_salt = models.CharField(max_length=64)
+    code_hash = models.CharField(max_length=128)
+    verification_token = models.CharField(max_length=96, null=True, blank=True, unique=True)
+    expires_at = models.DateTimeField(db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    resend_count = models.PositiveSmallIntegerField(default=0)
+    last_sent_at = models.DateTimeField(default=timezone.now)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    used_dev_bypass = models.BooleanField(default=False)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    def __str__(self):
+        return f"Verification({self.email})"
+
+
+class PasswordResetToken(TimeStampedModel):
+    user = models.ForeignKey(User, related_name="password_reset_tokens", on_delete=models.CASCADE)
+    token_hash = models.CharField(max_length=128, unique=True, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    def __str__(self):
+        return f"PasswordReset({self.user_id})"
+
+
+class EmailDeliveryLog(TimeStampedModel):
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        SKIPPED = "skipped", "Skipped"
+
+    class Category(models.TextChoices):
+        VERIFICATION_CODE = "verification_code", "Verification Code"
+        OWNER_WELCOME = "owner_welcome", "Owner Welcome"
+        EMPLOYEE_INVITATION = "employee_invitation", "Employee Invitation"
+        PASSWORD_RESET = "password_reset", "Password Reset"
+        TRIAL_REMINDER = "trial_reminder", "Trial Expiry Reminder"
+        NOTIFICATION = "notification", "Application Notification"
+        SMTP_TEST = "smtp_test", "SMTP Test"
+
+    idempotency_key = models.CharField(max_length=180, null=True, blank=True, unique=True)
+    category = models.CharField(max_length=40, choices=Category.choices, default=Category.NOTIFICATION)
+    recipient_email = models.EmailField(max_length=254, db_index=True)
+    subject = models.CharField(max_length=255)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    error_message = models.TextField(blank=True, default="")
+    actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="sent_email_logs")
+    tenant = models.ForeignKey(Tenant, null=True, blank=True, on_delete=models.SET_NULL, related_name="email_logs")
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"[{self.status}] {self.category} -> {self.recipient_email}"
+
+
+class ModuleFeatureFlag(TimeStampedModel):
+    class Classification(models.TextChoices):
+        CORE = "core", "Core"
+        OPTIONAL = "optional", "Optional"
+        EXPERIMENTAL = "experimental", "Experimental"
+        BETA = "beta", "Beta"
+        FUTURE = "future", "Future"
+
+    module_key = models.CharField(max_length=80, unique=True, db_index=True)
+    name = models.CharField(max_length=150)
+    category = models.CharField(max_length=24, choices=Classification.choices, default=Classification.OPTIONAL)
+    is_enabled = models.BooleanField(default=True)
+    is_core_protected = models.BooleanField(default=False)
+    read_only_when_disabled = models.BooleanField(default=True)
+    depends_on = models.JSONField(default=list, blank=True)
+    related_endpoints = models.JSONField(default=list, blank=True)
+    beta_tenants = models.ManyToManyField(Tenant, blank=True, related_name="beta_feature_flags")
+    health_status = models.CharField(max_length=32, default="healthy")
+    last_tested_at = models.DateTimeField(null=True, blank=True)
+    last_failure_message = models.TextField(blank=True, default="")
+    disabled_reason = models.TextField(blank=True, default="")
+    updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="updated_feature_flags")
+
+    def __str__(self):
+        return f"{self.module_key} ({self.category}: {'ON' if self.is_enabled else 'OFF'})"
+
+
+class PlatformControlConfig(TimeStampedModel):
+    key = models.CharField(max_length=40, unique=True, default="default")
+    dev_email_verification_bypass = models.BooleanField(default=False)
+    dev_bypass_updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    dev_bypass_updated_at = models.DateTimeField(null=True, blank=True)
+    google_sheets_last_sync_at = models.DateTimeField(null=True, blank=True)
+    google_sheets_last_status = models.CharField(max_length=32, blank=True, default="")
+    google_sheets_last_message = models.TextField(blank=True, default="")
+
+    def __str__(self):
+        return f"PlatformControlConfig({self.key})"
+
+
+class PlatformErrorLog(TimeStampedModel):
+    path = models.CharField(max_length=255, blank=True, default="")
+    method = models.CharField(max_length=12, blank=True, default="")
+    status_code = models.PositiveSmallIntegerField(default=500)
+    error_type = models.CharField(max_length=120)
+    message = models.TextField()
+    tenant = models.ForeignKey(Tenant, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    def __str__(self):
+        return f"{self.status_code} {self.error_type} @ {self.path}"

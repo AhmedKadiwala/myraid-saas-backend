@@ -189,6 +189,8 @@ class Command(BaseCommand):
             crontab=monthly,
             enabled=True,
         )
+        from apps.core.public_views import ensure_public_subscription_plans
+        ensure_public_subscription_plans()
         self.stdout.write(self.style.SUCCESS(
             f"Bootstrapped tenant={tenant.slug} admin={user.email} "
             f"tenant_id={tenant.pk}"

@@ -1,0 +1,23 @@
+{% extends "emails/base_email.html" %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:22px;color:#0f172a;">Welcome to {{ brand.brand_name }}, {{ owner_name }}!</h1>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">
+  Your workspace for <strong>{{ company_name }}</strong> has been provisioned and your <strong>{{ trial_days }}-day free trial</strong> is active.
+</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:20px 0;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+  <tr><td style="padding:12px 16px;font-size:14px;border-bottom:1px solid #e2e8f0;"><strong>Company:</strong> {{ company_name }}</td></tr>
+  <tr><td style="padding:12px 16px;font-size:14px;border-bottom:1px solid #e2e8f0;"><strong>Workspace ID:</strong> {{ tenant_slug }}</td></tr>
+  <tr><td style="padding:12px 16px;font-size:14px;border-bottom:1px solid #e2e8f0;"><strong>Trial Duration:</strong> {{ trial_days }} days (No card required)</td></tr>
+  <tr><td style="padding:12px 16px;font-size:14px;"><strong>Trial Expiry Date:</strong> {{ trial_ends_at }}</td></tr>
+</table>
+<p style="margin:16px 0 8px;font-size:15px;font-weight:600;color:#0f172a;">Quick Onboarding Checklist:</p>
+<ol style="margin:0 0 24px;padding-left:20px;font-size:14px;line-height:1.7;color:#334155;">
+  <li>Complete your plant branches, warehouses, and GST details in Settings.</li>
+  <li>Invite your team members with predefined or custom granular roles.</li>
+  <li>Import or add customers, suppliers, raw materials, and finished products.</li>
+  <li>Track your first inquiry through Quotation, Sales Order, Job Card, Dispatch, and GST Invoice.</li>
+</ol>
+<div style="text-align:center;margin:24px 0;">
+  <a href="{{ login_url }}" style="display:inline-block;background-color:{{ brand.accent_color|default:'#2563EB' }};color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:12px 28px;border-radius:8px;">Sign In to Your Workspace</a>
+</div>
+{% endblock %}

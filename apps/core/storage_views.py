@@ -6,6 +6,9 @@ from django.http import JsonResponse
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 
+from .feature_flags import require_module_flag
+from .services import resolve_tenant
+
 
 def get_r2_client():
     """
@@ -43,13 +46,15 @@ def get_r2_client():
 @permission_classes([IsAuthenticated])
 def create_r2_presigned_upload(request):
     """
-    Generates a direct browser-to-Cloudflare-R2 PUT URL.
-    Zero file bytes ever pass through the Oracle Cloud VPS.
+    Generates a tenant-scoped direct browser-to-Cloudflare-R2 PUT URL.
     """
-    filename = str(request.data.get("filename", "attachment.pdf")).replace("/", "_")
+    tenant = resolve_tenant(request, required=True)
+    require_module_flag("document_processing", tenant=tenant, is_write=True)
+
+    filename = str(request.data.get("filename", "attachment.pdf")).replace("/", "_").replace("..", "")
     content_type = request.data.get("content_type", "application/pdf")
-    doc_category = request.data.get("category", "work_orders")
-    object_key = f"erp/{doc_category}/{uuid.uuid4().hex}_{filename}"
+    doc_category = str(request.data.get("category", "work_orders")).replace("/", "_")
+    object_key = f"tenants/{tenant.pk}/{doc_category}/{uuid.uuid4().hex}_{filename}"
 
     r2_client = get_r2_client()
     bucket_name = getattr(
@@ -65,6 +70,6 @@ def create_r2_presigned_upload(request):
             "Key": object_key,
             "ContentType": content_type,
         },
-        ExpiresIn=600,  # Valid for 10 minutes
+        ExpiresIn=600,
     )
-    return JsonResponse({"upload_url": upload_url, "object_key": object_key})
+    return JsonResponse({"upload_url": upload_url, "object_key": object_key, "tenant_id": tenant.pk})

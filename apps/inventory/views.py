@@ -2,33 +2,42 @@ import orjson
 from django.db import transaction
 from django.db.models import F
 from django.http import HttpResponse
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+
+from apps.core.services import has_business_permission, resolve_tenant
 from .models import InventoryItem, ScanLedgerEntry
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def fast_inventory_snapshot(request):
     """
-    Ultra-fast read path: bypasses DRF ModelSerializer overhead completely.
-    Streams raw tuples/dicts from PostgreSQL directly into Rust orjson bytes.
+    Ultra-fast tenant-isolated read path streaming raw dicts via Rust orjson.
     """
+    tenant = resolve_tenant(request, required=True)
+    if not has_business_permission(request.user, tenant, "stock.view"):
+        return HttpResponse(b'{"message":"Permission denied."}', status=403, content_type="application/json")
+
     warehouse_id = request.GET.get("warehouse_id")
     queryset = (
         InventoryItem.objects
-        .filter(warehouse_id=warehouse_id, is_active=True)
+        .filter(tenant=tenant, warehouse_id=warehouse_id, is_active=True)
         .values("id", "sku", "bin_location", "qty_on_hand", "updated_at")[:500]
     )
     payload = orjson.dumps({"items": list(queryset)})
     return HttpResponse(payload, content_type="application/json")
 
 
-@csrf_exempt
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def batch_barcode_scan_ingest(request):
     """
-    Group-commit write endpoint: processes up to 256 warehouse scans in a single
-    PostgreSQL round-trip and single WAL fsync commit.
+    Tenant-isolated group-commit write endpoint for up to 256 warehouse scans.
     """
-    if request.method != "POST":
-        return HttpResponse(status=405)
+    tenant = resolve_tenant(request, required=True)
+    if not has_business_permission(request.user, tenant, "stock.inward"):
+        return HttpResponse(b'{"message":"Permission denied."}', status=403, content_type="application/json")
 
     try:
         body = orjson.loads(request.body)
@@ -43,7 +52,6 @@ def batch_barcode_scan_ingest(request):
     if not scans:
         return HttpResponse(b'{"processed":0}', content_type="application/json")
 
-    # Sort deltas by SKU deterministically to make PostgreSQL deadlocks impossible
     qty_deltas = {}
     ledger_rows = []
     for s in scans:
@@ -54,6 +62,7 @@ def batch_barcode_scan_ingest(request):
         qty_deltas[sku] = qty_deltas.get(sku, 0) + delta
         ledger_rows.append(
             ScanLedgerEntry(
+                tenant=tenant,
                 sku=sku,
                 location_id=s.get("locationId", ""),
                 qty_delta=delta,
@@ -64,7 +73,7 @@ def batch_barcode_scan_ingest(request):
     with transaction.atomic():
         ScanLedgerEntry.objects.bulk_create(ledger_rows, batch_size=256)
         for sku in sorted(qty_deltas.keys()):
-            InventoryItem.objects.filter(sku=sku).update(
+            InventoryItem.objects.filter(tenant=tenant, sku=sku).update(
                 qty_on_hand=F("qty_on_hand") + qty_deltas[sku]
             )
 

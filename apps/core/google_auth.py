@@ -27,7 +27,10 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.mail import send_mail
-from .mail_service import send_mail_from_user
+from .branding import get_brand_context
+from .mail_service import normalize_email_preserve_plus, send_transactional_email
+from .models import EmailDeliveryLog
+from .services import ensure_plan_limit, effective_permissions
 from .models import BusinessPermission, RolePermission
 from django.db import transaction
 from django.middleware.csrf import get_token
@@ -208,6 +211,10 @@ def _build_user_payload(user: User) -> dict:
     )
     return {
         "platform_admin": bool(user.platform_admin or user.is_superuser),
+        "is_superuser": bool(user.is_superuser),
+        "is_staff": bool(user.is_staff),
+        "platform_role": user.platform_role or ("owner" if user.is_superuser else None),
+        "is_platform_staff": bool(user.is_platform_staff),
         "department": user.department,
         "name": user.get_full_name() or user.email.split("@")[0],
         "email": user.email,
@@ -495,7 +502,12 @@ class OrganizationInvitationView(APIView):
     @transaction.atomic
     def _create_invitation(self, request):
         tenant = enforce_tenant_admin(request)
-        email = User.objects.normalize_email(str(request.data.get("email", "")).strip()).lower()
+        email = normalize_email_preserve_plus(str(request.data.get("email", "")))
+        active_members = TenantMembership.objects.filter(tenant=tenant, is_active=True).count()
+        pending_invites = OrganizationInvitation.objects.filter(
+            tenant=tenant, accepted_at__isnull=True, expires_at__gt=timezone.now()
+        ).exclude(invited_email__iexact=email).count()
+        ensure_plan_limit(tenant, "users", active_members + pending_invites)
         if not email or "@" not in email:
             return Response({"message": "A valid email address is required."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -589,6 +601,8 @@ class OrganizationInvitationView(APIView):
             if role_id:
                 try:
                     role = Role.objects.get(pk=role_id, is_active=True)
+                    if role.tenant_id is None and not role.approved_for_tenant_assignment:
+                        return Response({"message": "Selected global role cannot be assigned directly."}, status=status.HTTP_403_FORBIDDEN)
                     if role.tenant_id is not None and role.tenant_id != tenant.pk:
                         return Response({"message": "Invalid role."}, status=status.HTTP_400_BAD_REQUEST)
                 except Role.DoesNotExist:
@@ -613,18 +627,25 @@ class OrganizationInvitationView(APIView):
         )
 
         base_url = getattr(settings, "ERP_PUBLIC_APP_URL", "http://localhost:5173").rstrip("/")
-        invitation_link = f"{base_url}/?invitation={inv.token}"
-
-        # Send invitation email from the inviter (using Google mail API if authorized, or mail backend)
+        invitation_link = f"{base_url}/accept-invitation?token={inv.token}"
+        brand = get_brand_context()
         inviter_name = request.user.get_full_name() or request.user.email
-        subject = f"Invitation to join {tenant.name} on Myraid ERP"
-        body = f"Hello,\n\n{inviter_name} has invited you to join {tenant.name} on Myraid ERP" + (f" as {role.name}" if role else "") + f".\n\nClick the link below to accept the invitation and access your workspace:\n{invitation_link}\n\nThis invitation is single-use and expires in {expiry_days} days.\n\nBest regards,\n{inviter_name}\n{tenant.name}"
-
-        email_sent = send_mail_from_user(
-            actor=request.user,
+        subject = f"Invitation to join {tenant.name} on {brand['brand_name']}"
+        email_sent, _, _ = send_transactional_email(
+            category=EmailDeliveryLog.Category.EMPLOYEE_INVITATION,
             recipient_email=email,
             subject=subject,
-            body=body,
+            template_prefix="employee_invitation",
+            actor=request.user,
+            tenant=tenant,
+            reply_to=[request.user.email] if request.user.email else None,
+            context={
+                "inviter_name": inviter_name,
+                "company_name": tenant.name,
+                "role_name": role.name if role else "Team Member",
+                "accept_url": invitation_link,
+                "expires_at": inv.expires_at.strftime("%d %b %Y"),
+            },
         )
 
         audit(
@@ -675,8 +696,8 @@ class OrganizationInvitationView(APIView):
             except ValueError as exc:
                 return Response({"message": str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
 
-            google_email = User.objects.normalize_email(claims["email"]).lower()
-            invited_email = User.objects.normalize_email(inv.invited_email).lower()
+            google_email = normalize_email_preserve_plus(claims["email"])
+            invited_email = normalize_email_preserve_plus(inv.invited_email)
 
             if google_email != invited_email:
                 return Response({
@@ -693,7 +714,7 @@ class OrganizationInvitationView(APIView):
                 return Response({"message": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         else:
             # Password acceptance
-            invited_email = User.objects.normalize_email(inv.invited_email).lower()
+            invited_email = normalize_email_preserve_plus(inv.invited_email)
             if len(password) < 6:
                 return Response({"message": "Password must be at least 6 characters."}, status=status.HTTP_400_BAD_REQUEST)
 

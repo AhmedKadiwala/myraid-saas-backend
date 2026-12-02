@@ -1,0 +1,11 @@
+You are invited to join {{ company_name }} on {{ brand.brand_name }}
+
+{{ inviter_name }} has invited you to join {{ company_name }} with the role: {{ role_name }}.
+
+Accept your invitation and set up your account here:
+{{ accept_url }}
+
+This invitation link is single-use, bound to {{ recipient_email }}, and expires on {{ expires_at }}.
+
+--
+{{ brand.brand_name }}

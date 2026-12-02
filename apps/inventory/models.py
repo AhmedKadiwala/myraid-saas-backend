@@ -4,10 +4,18 @@ from django.db import models
 
 class InventoryItem(models.Model):
     """
-    High-speed inventory stock snapshot model.
-    Hot read path queries warehouse_id + sku without loading full ORM models.
+    High-speed inventory stock snapshot model, strictly scoped to a tenant.
+    Hot read path queries tenant + warehouse_id + sku without loading full ORM models.
     """
 
+    tenant = models.ForeignKey(
+        "core.Tenant",
+        on_delete=models.CASCADE,
+        related_name="fast_inventory_items",
+        null=True,
+        blank=True,
+        db_index=True,
+    )
     sku = models.CharField(max_length=100, db_index=True)
     warehouse_id = models.CharField(max_length=64, db_index=True)
     bin_location = models.CharField(max_length=64, blank=True, default="")
@@ -32,10 +40,18 @@ class InventoryItem(models.Model):
 
 class ScanLedgerEntry(models.Model):
     """
-    Durable append-only audit trail of shop-floor scans.
+    Durable append-only audit trail of shop-floor scans, scoped per tenant.
     Written via group-commit bulk_create batches.
     """
 
+    tenant = models.ForeignKey(
+        "core.Tenant",
+        on_delete=models.CASCADE,
+        related_name="scan_ledger_entries",
+        null=True,
+        blank=True,
+        db_index=True,
+    )
     sku = models.CharField(max_length=100, db_index=True)
     location_id = models.CharField(max_length=64, blank=True, default="")
     qty_delta = models.IntegerField(default=1)
@@ -51,12 +67,18 @@ class ScanLedgerEntry(models.Model):
 
 class ErpStagingScan(models.Model):
     """
-    Step 5.3: Ephemeral IoT / scanner staging record for raw PLC machine heartbeats
-    or pre-validation staging. Configured as UNLOGGED in PostgreSQL to bypass the WAL
-    and achieve 3x to 5x higher write throughput.
+    Ephemeral IoT / scanner staging record configured as UNLOGGED in PostgreSQL.
     """
 
     scan_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        "core.Tenant",
+        on_delete=models.CASCADE,
+        related_name="staging_scans",
+        null=True,
+        blank=True,
+        db_index=True,
+    )
     device_id = models.CharField(max_length=64, blank=True, default="")
     barcode = models.CharField(max_length=100)
     raw_payload = models.JSONField(default=dict, blank=True)

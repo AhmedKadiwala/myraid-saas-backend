@@ -1,0 +1,6 @@
+Your 14-day free trial for {{ company_name }} on {{ brand.brand_name }} expires on {{ trial_ends_at }}.
+
+Upgrade anytime inside Billing & Subscription Settings: {{ billing_url }}
+
+--
+{{ brand.brand_name }}

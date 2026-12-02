@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/v1/storage/presign-upload/", create_r2_presigned_upload, name="create_r2_presigned_upload"),
     path("api/v1/inventory/", include("apps.inventory.urls")),
     path("api/v1/erp/", include("apps.erp.urls")),
+    path("api/v1/analytics/", include("apps.analytics.urls")),
     path("api/v1/workspace-ui/", include("apps.reference_erp.urls")),
     path("api/v1/", include("apps.core.urls")),
 ]

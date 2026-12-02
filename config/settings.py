@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     "apps.erp",
     "apps.inventory",
     "apps.reference_erp",
+    "apps.analytics",
 ]
 
 
@@ -101,7 +102,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -396,6 +397,47 @@ EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "0" if DEBUG else "1") == "1"
 EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0") == "1"
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
+
+# -------------------------------------------------------------------
+# CENTRALIZED BRANDING & AUTH VERIFICATION POLICY
+# -------------------------------------------------------------------
+
+APP_BRAND_NAME = os.getenv("APP_BRAND_NAME", "Myraid ERP")
+APP_BRAND_TAGLINE = os.getenv(
+    "APP_BRAND_TAGLINE",
+    "One connected platform to run your manufacturing business.",
+)
+APP_BRAND_SUPPORT_EMAIL = os.getenv("APP_BRAND_SUPPORT_EMAIL", "support@myraid.local")
+APP_BRAND_PRIMARY_COLOR = os.getenv("APP_BRAND_PRIMARY_COLOR", "#0F172A")
+APP_BRAND_ACCENT_COLOR = os.getenv("APP_BRAND_ACCENT_COLOR", "#2563EB")
+
+EMAIL_VERIFICATION_EXPIRY_MINUTES = int(os.getenv("EMAIL_VERIFICATION_EXPIRY_MINUTES", "10"))
+EMAIL_VERIFICATION_MAX_ATTEMPTS = int(os.getenv("EMAIL_VERIFICATION_MAX_ATTEMPTS", "5"))
+EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS = int(
+    os.getenv("EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS", "60")
+)
+PASSWORD_RESET_EXPIRY_MINUTES = int(os.getenv("PASSWORD_RESET_EXPIRY_MINUTES", "60"))
+
+# -------------------------------------------------------------------
+# DEVELOPER CONTROL CENTRE & GOOGLE SHEETS SYNC
+# -------------------------------------------------------------------
+
+APP_ENVIRONMENT = os.getenv(
+    "APP_ENVIRONMENT", "development" if DEBUG else "production"
+).strip().lower()
+IS_PRODUCTION = (not DEBUG) or APP_ENVIRONMENT == "production"
+DEV_ADMIN_EMAIL = os.getenv("DEV_ADMIN_EMAIL", "kadiwalaahmed7864@gmail.com").strip().lower()
+DEV_TOOLS_ENABLED = (
+    os.getenv("DEV_TOOLS_ENABLED", "1" if DEBUG else "0") == "1"
+) and not IS_PRODUCTION
+DEV_VERIFICATION_BYPASS_ALLOWED = (
+    os.getenv("DEV_VERIFICATION_BYPASS_ALLOWED", "1" if DEBUG else "0") == "1"
+) and not IS_PRODUCTION and DEV_TOOLS_ENABLED
+
+GOOGLE_SHEETS_SYNC_ENABLED = os.getenv("GOOGLE_SHEETS_SYNC_ENABLED", "0") == "1"
+GOOGLE_SHEETS_SPREADSHEET_ID = os.getenv("GOOGLE_SHEETS_SPREADSHEET_ID", "")
+GOOGLE_SHEETS_CREDENTIALS_FILE = os.getenv("GOOGLE_SHEETS_CREDENTIALS_FILE", "")
 
 # -------------------------------------------------------------------
 # GOOGLE SIGN-IN / OAUTH 2.0

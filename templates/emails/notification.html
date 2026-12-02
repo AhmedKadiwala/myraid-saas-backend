@@ -1,0 +1,10 @@
+{% extends "emails/base_email.html" %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:20px;color:#0f172a;">{{ heading|default:subject }}</h1>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">{{ message }}</p>
+{% if action_url %}
+<div style="text-align:center;margin:24px 0;">
+  <a href="{{ action_url }}" style="display:inline-block;background-color:{{ brand.accent_color|default:'#2563EB' }};color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;padding:10px 24px;border-radius:8px;">{{ action_label|default:"Open Workspace" }}</a>
+</div>
+{% endif %}
+{% endblock %}

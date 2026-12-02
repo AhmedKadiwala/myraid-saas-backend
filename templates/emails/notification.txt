@@ -1,0 +1,8 @@
+{{ heading|default:subject }}
+
+{{ message }}
+{% if action_url %}
+Open: {{ action_url }}
+{% endif %}
+--
+{{ brand.brand_name }}

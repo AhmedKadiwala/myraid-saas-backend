@@ -20,27 +20,46 @@ from .otp import normalize_phone
 
 
 def install_permission_catalog():
-    existing = list(BusinessPermission.objects.filter(is_active=True))
-    if existing:
-        return existing
+    existing_codes = set(BusinessPermission.objects.values_list("code", flat=True))
     to_create = []
-    codes = set()
+    seen = set(existing_codes)
     for group, actions in PERMISSIONS.items():
         for action in actions:
             code = f"{group}.{action}"
-            if code not in codes:
-                codes.add(code)
+            if code not in seen:
+                seen.add(code)
                 to_create.append(BusinessPermission(code=code, name=code.replace(".", " ").title(), module=group))
     for group, action_codes in SALES_PERMISSIONS.items():
         for code in action_codes:
-            if code not in codes:
-                codes.add(code)
+            if code not in seen:
+                seen.add(code)
                 to_create.append(BusinessPermission(code=code, name=code.replace(".", " ").title(), module=group))
-    BusinessPermission.objects.bulk_create(to_create, ignore_conflicts=True)
+    if to_create:
+        BusinessPermission.objects.bulk_create(to_create, ignore_conflicts=True)
     return list(BusinessPermission.objects.filter(is_active=True))
 
 
+def install_predefined_roles(tenant):
+    from .catalog import PREDEFINED_ROLE_TEMPLATES
+    all_perms = {p.code: p for p in install_permission_catalog()}
+    created_roles = []
+    for code, (name, perm_spec) in PREDEFINED_ROLE_TEMPLATES.items():
+        role, _ = Role.objects.get_or_create(
+            tenant=tenant,
+            code=code,
+            defaults={"name": name, "is_system": True, "approved_for_tenant_assignment": True},
+        )
+        wanted = list(all_perms.values()) if perm_spec == "__ALL__" else [all_perms[c] for c in perm_spec if c in all_perms]
+        existing_ids = set(role.permission_links.values_list("permission_id", flat=True))
+        links = [RolePermission(role=role, permission=p) for p in wanted if p.id not in existing_ids]
+        if links:
+            RolePermission.objects.bulk_create(links, ignore_conflicts=True)
+        created_roles.append(role)
+    return created_roles
+
+
 def owner_role(tenant, user):
+    install_predefined_roles(tenant)
     role, _ = Role.objects.get_or_create(
         tenant=tenant, code="tenant-admin", defaults={"name": "ERP Owner", "is_system": True}
     )

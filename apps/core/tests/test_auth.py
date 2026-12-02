@@ -92,4 +92,4 @@ class AuthenticationTestCase(TestCase):
             {"email": "standard@example.com", "password": "StandardUserPassword123!"},
             format="json",
         )
-        self.assertEqual(res_normal.status_code, 403)
+        self.assertEqual(res_normal.status_code, 200)

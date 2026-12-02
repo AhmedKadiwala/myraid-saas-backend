@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import auth_views, crm_views, google_auth, onboard_views, platform_views, rbac_views, tenant_views
+from . import auth_views, crm_views, developer_views, google_auth, onboard_views, platform_views, public_views, rbac_views, signup_views, tenant_views
 
 urlpatterns = [
     # Google Identity Services / Authentication & Razorpay Onboard
@@ -22,6 +22,22 @@ urlpatterns = [
     path("auth/logout", auth_views.LogoutView.as_view()),
     path("auth/user-info", auth_views.UserInfoView.as_view()),
     path("auth/edit-user/<int:user_id>", auth_views.EditUserView.as_view()),
+    path("auth/change-password", auth_views.ChangePasswordView.as_view()),
+    path("auth/signup", auth_views.SignupView.as_view()),
+    path("auth/register/request-verification", signup_views.RequestEmailVerificationView.as_view()),
+    path("auth/register/resend-verification", signup_views.ResendVerificationCodeView.as_view()),
+    path("auth/register/verify-code", signup_views.VerifyEmailCodeView.as_view()),
+    path("auth/register/complete", signup_views.CompleteVerifiedRegistrationView.as_view()),
+    path("auth/password-reset/request", signup_views.PasswordResetRequestView.as_view()),
+    path("auth/password-reset/confirm", signup_views.PasswordResetConfirmView.as_view()),
+    path("public/config", public_views.PublicConfigView.as_view()),
+    path("public/contact", public_views.PublicContactView.as_view()),
+    path("platform/developer/overview", developer_views.DeveloperOverviewView.as_view()),
+    path("platform/developer/bypass-toggle", developer_views.DeveloperBypassToggleView.as_view()),
+    path("platform/developer/smtp-test", developer_views.DeveloperSmtpTestView.as_view()),
+    path("platform/developer/feature-flags", developer_views.DeveloperFeatureFlagToggleView.as_view()),
+    path("platform/developer/test-identities", developer_views.DeveloperTestIdentityView.as_view()),
+    path("platform/developer/sheets-sync", developer_views.DeveloperSheetsSyncView.as_view()),
     path("platform/overview", platform_views.PlatformOverviewView.as_view()),
     path("platform/staff", platform_views.PlatformStaffManageView.as_view()),
     path("platform/subscriptions/action", platform_views.PlatformSubscriptionActionView.as_view()),

@@ -165,7 +165,7 @@ class PlatformWorkflowTests(TestCase):
         tenant=self.create();today=timezone.localdate();start=today-timedelta(days=2)
         response=self.api.patch(BASE+f'platform/tenants/{tenant.pk}/',{'access_mode':'paid','monthly_price':'20000','billing_start':start.isoformat(),'due_day':start.day},format='json')
         self.assertEqual(response.status_code,200,response.data)
-        charge=response.data['charges'][0]
+        charge=next(c for c in response.data['charges'] if c['status']=='Overdue')
         body={'request_id':str(uuid4()),'amount':'15000','date':today.isoformat(),'mode':'UPI','reference':'TEST-UTR-1','charge_id':charge['id']}
         response=self.api.post(BASE+f'platform/tenants/{tenant.pk}/payments/',body,format='json')
         self.assertEqual(response.status_code,201,response.data);self.assertEqual(response.data['overdue'],5000)

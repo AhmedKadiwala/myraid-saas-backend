@@ -1,0 +1,20 @@
+Welcome to {{ brand.brand_name }}, {{ owner_name }}!
+
+Your workspace for {{ company_name }} is ready and your {{ trial_days }}-day free trial is now active.
+
+Organization Details:
+- Company: {{ company_name }}
+- Workspace Slug: {{ tenant_slug }}
+- Trial Duration: {{ trial_days }} days (No payment method required)
+- Trial Expiry Date: {{ trial_ends_at }}
+- Login URL: {{ login_url }}
+
+Onboarding Instructions:
+1. Configure your plant branches, warehouses, and GST profile under Settings.
+2. Invite employees with predefined or custom granular roles.
+3. Add or import customers, suppliers, raw materials, and manufactured items.
+4. Run your first end-to-end flow: Lead -> Quotation -> Sales Order -> Job Card -> Dispatch -> Tax Invoice.
+
+--
+{{ brand.brand_name }}
+Support: {{ brand.support_email }}

@@ -13,6 +13,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .api import APIView
 from .authentication import enforce_csrf
+from .mail_service import normalize_email_preserve_plus
 from .models import TenantMembership, User
 from .serializers import UserSerializer
 from .services import enforce_tenant_admin, ensure_plan_limit, resolve_tenant
@@ -45,7 +46,7 @@ class LoginView(APIView):
             )
         user_record = User.objects.filter(username__iexact=identifier).first()
         if user_record is None:
-            user_record = User.objects.filter(email__iexact=identifier).first()
+            user_record = User.objects.filter(email__iexact=normalize_email_preserve_plus(identifier)).first()
         user = authenticate(request, email=user_record.email, password=password) if user_record else None
         if user is None:
             return Response({"message": "Username/email or password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
@@ -70,6 +71,7 @@ class LoginView(APIView):
                 "username": user.username,
                 "code": user.quotation_code,
                 "id": user.id,
+                "email_verified": bool(user.email_verified_at),
                 "memberships": memberships,
             },
         }
