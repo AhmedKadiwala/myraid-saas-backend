@@ -198,7 +198,7 @@ class RequestPasswordResetView(APIView):
             origin = getattr(settings, "ERP_PUBLIC_APP_URL", "http://localhost:5173").rstrip("/")
             link = f"{origin}/?reset={urlsafe_base64_encode(force_bytes(user.pk))}&token={default_token_generator.make_token(user)}"
             send_mail(
-                "Reset your Myraid password",
+                "Reset your Florence password",
                 f"Use this link to choose a new password: {link}\nIf you did not request this, ignore this message.",
                 settings.DEFAULT_FROM_EMAIL,
                 [user.email],
@@ -240,5 +240,5 @@ class ResetPasswordView(APIView):
         if user.email.endswith(".myraid.invalid"):
             return Response({"message": "This account has no recovery email. Ask the user to change their password after signing in."}, status=400)
         link = f"{getattr(settings, 'ERP_PUBLIC_APP_URL', 'http://localhost:5173').rstrip('/')}/?reset={urlsafe_base64_encode(force_bytes(user.pk))}&token={default_token_generator.make_token(user)}"
-        send_mail("Reset your Myraid password", f"Use this link to choose a new password: {link}", settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=True)
+        send_mail("Reset your Florence password", f"Use this link to choose a new password: {link}", settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=True)
         return Response({"message": "Password reset link sent to the user's email."})

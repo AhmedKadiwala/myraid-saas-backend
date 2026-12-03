@@ -68,7 +68,7 @@ class BootstrapView(WorkspaceAPI):
             qs = records(request, m.Document, f"{DOCUMENT_PERMISSION[kind]}.view", DOCUMENT_FEATURES[kind]).filter(kind=kind)
             lookups[kind] = [{"id": str(d.pk), "label": f"{d.number} · {d.title or (d.customer.name if d.customer else d.supplier.name if d.supplier else '')}", "status": d.status} for d in qs.select_related("customer", "supplier")[:200]]
         return Response({
-            "tenant": {"id": request.tenant.pk, "name": request.tenant.name, "slug": request.tenant.slug, "status": request.tenant.status},
+            "tenant": {"id": request.tenant.pk, "name": request.tenant.name, "slug": request.tenant.slug, "status": request.tenant.status, "is_test_data": bool(request.tenant.is_test_data)},
             "active_branch": getattr(request.branch,"pk",None),
             "user": {"id": request.user.pk, "name": request.user.get_full_name(), "phone": request.user.phone_e164 or request.user.phone},
             "features": sorted(enabled), "permissions": sorted(set(codes)), "branches": list(branches.values("id", "name", "code")),

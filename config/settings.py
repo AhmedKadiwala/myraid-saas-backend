@@ -1,4 +1,5 @@
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -310,7 +311,7 @@ SIMPLE_JWT = {
 # -------------------------------------------------------------------
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "Myraid ERP SaaS API",
+    "TITLE": "Florence API",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
@@ -403,12 +404,12 @@ EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
 # CENTRALIZED BRANDING & AUTH VERIFICATION POLICY
 # -------------------------------------------------------------------
 
-APP_BRAND_NAME = os.getenv("APP_BRAND_NAME", "Myraid ERP")
+APP_BRAND_NAME = os.getenv("APP_BRAND_NAME", "Florence")
 APP_BRAND_TAGLINE = os.getenv(
     "APP_BRAND_TAGLINE",
     "One connected platform to run your manufacturing business.",
 )
-APP_BRAND_SUPPORT_EMAIL = os.getenv("APP_BRAND_SUPPORT_EMAIL", "support@myraid.local")
+APP_BRAND_SUPPORT_EMAIL = os.getenv("APP_BRAND_SUPPORT_EMAIL", "support@florence.local")
 APP_BRAND_PRIMARY_COLOR = os.getenv("APP_BRAND_PRIMARY_COLOR", "#0F172A")
 APP_BRAND_ACCENT_COLOR = os.getenv("APP_BRAND_ACCENT_COLOR", "#2563EB")
 
@@ -642,8 +643,11 @@ SECURE_PROXY_SSL_HEADER = (
 )
 
 
-SESSION_COOKIE_SECURE = not DEBUG
-CSRF_COOKIE_SECURE = not DEBUG
+IS_DEV_RUNSERVER = len(sys.argv) > 1 and sys.argv[1] in ("runserver", "runserver_plus")
+
+
+SESSION_COOKIE_SECURE = False if IS_DEV_RUNSERVER else (not DEBUG)
+CSRF_COOKIE_SECURE = False if IS_DEV_RUNSERVER else (not DEBUG)
 
 
 SESSION_COOKIE_SAMESITE = os.getenv(
@@ -659,7 +663,9 @@ CSRF_COOKIE_SAMESITE = os.getenv(
 
 
 SECURE_SSL_REDIRECT = (
-    os.getenv(
+    False
+    if IS_DEV_RUNSERVER
+    else os.getenv(
         "SECURE_SSL_REDIRECT",
         "0" if DEBUG else "1",
     )

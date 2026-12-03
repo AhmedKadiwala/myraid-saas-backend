@@ -17,10 +17,13 @@ from rest_framework.views import APIView
 from .mail_service import normalize_email_preserve_plus
 from .models import (
     AuditLog,
+    Branch,
+    Company,
     Invoice,
     SubscriptionPlan,
     Tenant,
     TenantMembership,
+    TenantSettings,
     TenantSubscription,
     User,
 )
@@ -603,4 +606,168 @@ class PlatformPlanUpdateView(APIView):
         return Response({
             "message": f"{plan.name} pricing updated successfully.",
             "plan": {"id": plan.id, "is_active": plan.is_active, **serialize_public_plan(plan)},
+        })
+
+
+def _seed_minimal_demo_records(tenant: Tenant, branch: Branch, actor: User) -> None:
+    """Populate lightweight realistic ERP sample data once for a fresh demo workspace."""
+    from apps.erp import models as m, services as svc
+    from apps.erp.catalog import FEATURES
+    from apps.erp.money import calculate_line
+
+    if m.Item.objects.filter(tenant=tenant).exists():
+        return
+
+    base = {"tenant": tenant, "branch": branch, "created_by": actor}
+    wh = m.Warehouse.objects.create(**base, name="Main Demo Warehouse", code="WH-DEMO", address="Pune Demo Works")
+    c1 = Company.objects.create(tenant=tenant, name="Apex Fabrication Demo", address="Chakan MIDC, Pune", gst_no="27AAECA1234F1Z5")
+    c2 = Company.objects.create(tenant=tenant, name="Vertex Engineering Demo", address="Peenya, Bengaluru", gst_no="29AABCV4412K1Z6")
+    m.CustomerProfile.objects.create(**base, customer=c1, contact_name="Neha Shah", email="demo.customer1@florence.local", phone="9000001001", payment_terms=30, credit_limit=450000)
+    m.CustomerProfile.objects.create(**base, customer=c2, contact_name="Ananya Iyer", email="demo.customer2@florence.local", phone="9000001002", payment_terms=30, credit_limit=600000)
+
+    s1 = m.Supplier.objects.create(**base, name="Pioneer Steel Demo Co.", contact_name="Rohan Shah", email="demo.supplier@florence.local", phone="9000002001", payment_terms=30)
+
+    items = []
+    for i, (name, unit, rate, opening) in enumerate([
+        ("Mild steel sheet · 2 mm", "kg", Decimal("85.00"), Decimal("500")),
+        ("Square hollow section · 40 mm", "m", Decimal("220.00"), Decimal("250")),
+        ("Stainless steel fasteners", "pcs", Decimal("12.00"), Decimal("1000")),
+    ]):
+        item = m.Item.objects.create(
+            **base,
+            name=name,
+            sku=f"DEMO-{i+1:03d}",
+            unit=unit,
+            purchase_rate=rate,
+            sale_rate=rate * Decimal("1.25"),
+            reorder_level=50,
+            target_stock=300,
+            category="Raw materials",
+        )
+        items.append(item)
+        svc.move_stock(tenant=tenant, actor=actor, item=item, warehouse=wh, quantity=opening, unit_cost=rate, kind="opening", reason="Demo workspace opening stock")
+
+    quote = m.Document.objects.create(
+        **base,
+        kind="quotation",
+        number=svc.number(tenant, "quotation"),
+        title="Demo Fabrication Quote",
+        customer=c1,
+        date=timezone.localdate(),
+        due_date=timezone.localdate() + timedelta(days=15),
+        warehouse=wh,
+    )
+    calc = calculate_line({"quantity": 10, "rate": str(items[0].sale_rate), "tax_rate": 18})
+    m.DocumentLine.objects.create(**base, document=quote, item=items[0], description=items[0].name, unit=items[0].unit, **calc)
+    svc.total_document(quote)
+
+    po = m.Document.objects.create(
+        **base,
+        kind="purchase_order",
+        number=svc.number(tenant, "purchase_order"),
+        title="Demo Material Replenishment",
+        supplier=s1,
+        date=timezone.localdate(),
+        due_date=timezone.localdate() + timedelta(days=7),
+        warehouse=wh,
+    )
+    po_calc = calculate_line({"quantity": 50, "rate": str(items[1].purchase_rate), "tax_rate": 18})
+    m.DocumentLine.objects.create(**base, document=po, item=items[1], description=items[1].name, unit=items[1].unit, **po_calc)
+    svc.total_document(po)
+    svc.post_document(po, actor, set(FEATURES))
+
+
+class PlatformDemoWorkspaceView(APIView):
+    """POST /api/v1/platform/demo-workspace — Provision or open an isolated demo workspace (is_test_data=True) for platform staff."""
+
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        if not enforce_platform_staff(request):
+            return Response(
+                {"message": "Platform staff access required."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        from apps.erp.catalog import FEATURES
+        from apps.erp.models import Entitlement, ErpSettings
+        from apps.erp.onboarding import install_permission_catalog, owner_role
+
+        now = timezone.now()
+        install_permission_catalog()
+        ensure_public_subscription_plans()
+        plan = SubscriptionPlan.objects.filter(code="enterprise").first() or SubscriptionPlan.objects.first()
+
+        # Strictly isolate to test/demo tenants — never grant access to real customer tenants.
+        tenant = Tenant.objects.filter(is_test_data=True).order_by("id").first()
+        if tenant is None:
+            tenant = Tenant.objects.create(
+                slug="florence-demo-workspace",
+                name="Florence Demo Workspace",
+                owner=request.user,
+                status=Tenant.Status.TRIAL,
+                plan=plan,
+                trial_ends_at=now + timedelta(days=30),
+                is_test_data=True,
+            )
+        else:
+            if tenant.status not in (Tenant.Status.ACTIVE, Tenant.Status.TRIAL):
+                tenant.status = Tenant.Status.TRIAL
+            if tenant.status == Tenant.Status.TRIAL and (not tenant.trial_ends_at or tenant.trial_ends_at <= now):
+                tenant.trial_ends_at = now + timedelta(days=30)
+            tenant.save(update_fields=["status", "trial_ends_at", "updated_at"])
+
+        branch, _ = Branch.objects.get_or_create(
+            tenant=tenant,
+            code="main",
+            defaults={"name": "Main Plant", "is_active": True},
+        )
+        TenantSettings.objects.get_or_create(tenant=tenant)
+        ErpSettings.objects.get_or_create(tenant=tenant, defaults={"legal_name": tenant.name})
+
+        membership, _ = TenantMembership.objects.get_or_create(
+            tenant=tenant,
+            user=request.user,
+            defaults={"is_tenant_admin": True, "is_active": True, "default_branch": branch},
+        )
+        if not membership.is_active or not membership.is_tenant_admin or not membership.default_branch_id:
+            membership.is_active = True
+            membership.is_tenant_admin = True
+            membership.default_branch = membership.default_branch or branch
+            membership.save(update_fields=["is_active", "is_tenant_admin", "default_branch", "updated_at"])
+
+        owner_role(tenant, request.user)
+        for fk in FEATURES:
+            if fk != "gst_integrations":
+                Entitlement.objects.update_or_create(
+                    tenant=tenant,
+                    feature=fk,
+                    defaults={"enabled": True, "expires_at": None, "reason": "Platform demo workspace"},
+                )
+
+        _seed_minimal_demo_records(tenant, branch, request.user)
+
+        audit(
+            actor=request.user,
+            action="platform.demo_workspace.entered",
+            resource=tenant,
+            tenant=tenant,
+            request=request,
+            after={"tenant_id": tenant.id, "slug": tenant.slug, "is_test_data": True},
+        )
+
+        memberships = list(
+            TenantMembership.objects.filter(user=request.user, is_active=True)
+            .values("tenant_id", "tenant__name", "is_tenant_admin")
+        )
+        return Response({
+            "message": f"Demo workspace '{tenant.name}' is ready.",
+            "tenant": {
+                "id": tenant.id,
+                "name": tenant.name,
+                "slug": tenant.slug,
+                "is_test_data": True,
+            },
+            "memberships": memberships,
         })

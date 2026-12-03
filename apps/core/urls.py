@@ -42,6 +42,7 @@ urlpatterns = [
     path("platform/staff", platform_views.PlatformStaffManageView.as_view()),
     path("platform/subscriptions/action", platform_views.PlatformSubscriptionActionView.as_view()),
     path("platform/plans/update", platform_views.PlatformPlanUpdateView.as_view()),
+    path("platform/demo-workspace", platform_views.PlatformDemoWorkspaceView.as_view()),
 
     # Tenant SaaS surface
     path("tenants/me", tenant_views.CurrentTenantView.as_view()),

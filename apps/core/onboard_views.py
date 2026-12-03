@@ -365,10 +365,10 @@ class RazorpayOnboardVerifyView(APIView):
 
         # Send Welcome / Confirmation Email ("than they will get mail from us")
         app_url = getattr(settings, "ERP_PUBLIC_APP_URL", "http://localhost:5173").rstrip("/")
-        welcome_subject = f"Welcome to Myraid ERP — {company_name} Workspace Activated!"
+        welcome_subject = f"Welcome to Florence — {company_name} Workspace Activated!"
         welcome_body = (
             f"Dear {user.get_full_name() or user.username},\n\n"
-            f"Thank you for coming onboard with Myraid ERP!\n\n"
+            f"Thank you for coming onboard with Florence!\n\n"
             f"Your organization workspace for \"{company_name}\" has been successfully created and activated.\n\n"
             f"Account Details:\n"
             f"- Organization: {company_name}\n"
@@ -381,8 +381,8 @@ class RazorpayOnboardVerifyView(APIView):
             f"From your workspace, you can manage inventory, sales orders, jobs, attendance, payroll, "
             f"and invite your team members with custom or predefined roles & permissions.\n\n"
             f"Best regards,\n"
-            f"The Myraid ERP Team\n"
-            f"support@myraid.com"
+            f"The Florence Team\n"
+            f"{getattr(settings, 'APP_BRAND_SUPPORT_EMAIL', 'support@florence.local')}"
         )
 
         try:
@@ -411,7 +411,7 @@ class RazorpayOnboardVerifyView(APIView):
 
         response = Response(
             {
-                "message": f"Welcome to Myraid ERP! Your workspace for {company_name} is ready.",
+                "message": f"Welcome to Florence! Your workspace for {company_name} is ready.",
                 "access": str(refresh.access_token),
                 "refresh": str(refresh),
                 "userData": payload,

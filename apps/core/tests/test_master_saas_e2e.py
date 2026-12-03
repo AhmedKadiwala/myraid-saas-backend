@@ -332,6 +332,34 @@ class PlatformAndDeveloperControlTests(TestCase):
         self.tenant.refresh_from_db()
         self.assertEqual(int(self.tenant.agreed_monthly_price), 2699)
 
+    def test_platform_demo_workspace_is_isolated_from_real_companies(self):
+        # 1. Regular tenant user cannot invoke the platform demo-workspace endpoint
+        self.api.force_authenticate(user=self.client_owner)
+        denied = self.api.post("/api/v1/platform/demo-workspace", {}, format="json")
+        self.assertEqual(denied.status_code, 403)
+
+        # 2. Platform owner can open/provision an isolated demo workspace (is_test_data=True)
+        self.api.force_authenticate(user=self.owner)
+        res = self.api.post("/api/v1/platform/demo-workspace", {}, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data["tenant"]["is_test_data"])
+        demo_tenant_id = res.data["tenant"]["id"]
+        self.assertNotEqual(demo_tenant_id, self.tenant.id)
+
+        # 3. ERP bootstrap succeeds on the demo workspace
+        boot = self.api.get("/api/v1/erp/bootstrap/", HTTP_X_TENANT_ID=str(demo_tenant_id))
+        self.assertEqual(boot.status_code, 200, boot.data)
+        self.assertTrue(boot.data["tenant"]["is_test_data"])
+
+        # 4. Platform owner still cannot implicitly access a real customer company
+        real_boot = self.api.get("/api/v1/erp/bootstrap/", HTTP_X_TENANT_ID=str(self.tenant.id))
+        self.assertEqual(real_boot.status_code, 403)
+
+        # 5. Demo workspace does not inflate real platform metrics
+        ov = self.api.get("/api/v1/platform/overview")
+        self.assertEqual(ov.status_code, 200)
+        self.assertEqual(ov.data["metrics"]["total_organizations"], 1)
+
     @override_settings(IS_PRODUCTION=False, DEV_TOOLS_ENABLED=True, DEV_VERIFICATION_BYPASS_ALLOWED=True, DEV_ADMIN_EMAIL="kadiwalaahmed7864@gmail.com")
     def test_developer_bypass_security_gates_and_feature_flags(self):
         self.api.force_authenticate(user=self.owner)
